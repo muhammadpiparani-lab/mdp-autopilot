@@ -29,15 +29,15 @@ async function withDbRetry(fn, retries = 4, delayMs = 2000) {
 }
 function extractDetailsFromText(text, current = {}) {
   const updated = { ...current };
-  const phoneMatch = text.match(/(?:\+?91[\s-]?)?[6-9]\d{9}/);
+  const phoneMatch = text.match(/(?:\+?91[\s-]?)?([6-9]\d{9})/);
   if (phoneMatch && !updated.contact) {
-    updated.contact = digitsOnly(phoneMatch[0]);
+    updated.contact = digitsOnly(phoneMatch[1] || phoneMatch[0]);
   }
-  const bizMatch = text.match(/(?:business|shop|clinic|store|company|firm|hospital|centre|center)\s*(?:name)?\s*(?:is|:|-)?\s*([a-zA-Z0-9\s&.-]{2,50})/i);
+  const bizMatch = text.match(/(?:business|shop|clinic|store|company|firm|hospital|centre|center)\s*(?:name)?\s*(?:is|:|-)?\s*([a-zA-Z0-9\s&.-]{2,40}?)(?=\s+(?:and|with|for|services?|products?|kaam)\b|$)/i);
   if (bizMatch && !updated.businessName) {
     updated.businessName = bizMatch[1].trim();
   }
-  const serviceMatch = text.match(/(?:service|services|product|products|work|kaam)\s*(?:is|:|-)?\s*([a-zA-Z0-9,\s&.-]{3,80})/i);
+  const serviceMatch = text.match(/(?:services?|products?|work|kaam)\s*(?:are|is|:|-)?\s*([a-zA-Z0-9,\s&.-]{3,70}?)(?=\s+(?:phone|number|contact|whatsapp|logo)\b|$)/i);
   if (serviceMatch && !updated.services) {
     updated.services = serviceMatch[1].trim();
   }

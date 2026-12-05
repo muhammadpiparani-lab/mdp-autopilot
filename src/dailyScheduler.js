@@ -15,19 +15,19 @@ function makeOutreachMessage(lead, index = 0) {
   if (index % 2 === 0) {
     return (
       `Namaste ${businessName} team, main ${TEAM_LINE} se baat kar raha hoon. ` +
-      `Aapke ${category} business ki listing dekhi aur laga ki ek proper website se aapke inquiries aur trust dono kaafi badh sakte hain. ` +
+      `Aapka ${category} ka kaam dekha — local mein achhi demand hai, lekin bina website ke kaafi customers sirf search karke aage badh jaate hain. ` +
       `Hum ₹14,999 mein complete website banakar dete hain (free Netlify link, custom domain client ka alag, 2 saal mein 12 updates, uske baad ₹500/update).\n\n` +
-      `Kya main aapko sample layout ya package details bhejoon? Reply karein:\n` +
+      `Sample layout chahiye ya package details? Reply karein:\n` +
       `1 — Sample layout dekhne ke liye\n` +
       `2 — Package details ke liye\n\n` +
       `${formatFooter()}`
     );
   }
   return (
-    `Hello ${businessName} team! Humein aapki profile achhi lagi — aapka ${category} ka kaam kaafi promising lag raha hai, ` +
-    `bas ek clean aur modern website ki kami mehsoos hui jisse naye customers aasani se aapki services dekh sakein. ` +
+    `Hello ${businessName} team! Humein aapki profile achhi lagi — aapke ${category} business ki presentation mein solid potential hai, ` +
+    `ek clean website lag jaaye toh naye clients ka trust turant banta hai. ` +
     `Hum ₹14,999 mein complete website banakar dete hain (free Netlify link, custom domain client ka alag, 2 saal mein 12 updates, uske baad ₹500/update).\n\n` +
-    `Sample layout chahiye ya package details? Reply karein:\n` +
+    `Sample layout dekhna hai ya package details chahiye? Reply karein:\n` +
     `1 — Sample layout dekhne ke liye\n` +
     `2 — Package details ke liye\n\n` +
     `${formatFooter()}`
