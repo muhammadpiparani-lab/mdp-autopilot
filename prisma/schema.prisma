@@ -1,27 +1,28 @@
 generator client {
   provider = "prisma-client-js"
 }
-
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
-
 model ProtectedContact {
   id    String @id @default(cuid())
   phone String @unique
 }
-
 model Lead {
-  id           String    @id @default(cuid())
-  businessName String
-  phone        String    @unique
-  category     String    @default("Clinic / Business")
-  city         String    @default("Ahmedabad")
-  hasWebsite   Boolean   @default(false)
-  label        String    @default("Queued")
-  lastChoice   String?
-  sentAt       DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id            String    @id @default(cuid())
+  businessName  String
+  phone         String    @unique
+  category      String    @default("Clinic / Business")
+  city          String    @default("Ahmedabad")
+  hasWebsite    Boolean   @default(false)
+  label         String    @default("Queued")
+  outreachSlot  String?
+  chatStep      Int       @default(0)
+  collectedInfo String?
+  unsubscribed  Boolean   @default(false)
+  lastChoice    String?
+  sentAt        DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 }
