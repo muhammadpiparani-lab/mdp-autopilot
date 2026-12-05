@@ -1,8 +1,8 @@
-﻿require("dotenv").config();
+require("dotenv").config();
 const express = require("express");
 const { PrismaClient } = require("@prisma/client");
 const { extractFiftyNoWebsiteLeads } = require("./leadExtractor");
-const { runSlotBatch, SLOT_LIMIT, FOOTER_TEXT, SCANNER_INFO } = require("./dailyScheduler");
+const { runSlotBatch, SLOT_LIMIT, TEAM_LINE, formatFooter, SCANNER_INFO } = require("./dailyScheduler");
 const prisma = new PrismaClient();
 const app = express();
 app.use(express.json());
@@ -19,11 +19,50 @@ async function withDbRetry(fn, retries = 4, delayMs = 2000) {
   }
   throw lastErr;
 }
+function extractDetailsFromText(text, current = {}) {
+  const updated = { ...current };
+  const phoneMatch = text.match(/(?:\+?91[\s-]?)?[6-9]\d{9}/);
+  if (phoneMatch && !updated.contact) {
+    updated.contact = digitsOnly(phoneMatch[0]);
+  }
+  const bizMatch = text.match(/(?:business|shop|clinic|store|company|firm|hospital|centre|center)\s*(?:name)?\s*(?:is|:|-)?\s*([a-zA-Z0-9\s&.-]{2,50})/i);
+  if (bizMatch && !updated.businessName) {
+    updated.businessName = bizMatch[1].trim();
+  }
+  const serviceMatch = text.match(/(?:service|services|product|products|work|kaam)\s*(?:is|:|-)?\s*([a-zA-Z0-9,\s&.-]{3,80})/i);
+  if (serviceMatch && !updated.services) {
+    updated.services = serviceMatch[1].trim();
+  }
+  if (!updated.notes && text.length > 0) {
+    updated.notes = current.notes ? `${current.notes} | ${text}` : text;
+  }
+  return updated;
+}
+function getMissingPrompt(info, teamName) {
+  const missing = [];
+  if (!info.businessName) missing.push("apna *Business Name*");
+  if (!info.services) missing.push("aapki *Services / Products*");
+  if (!info.contact) missing.push("best *WhatsApp / Contact Number*");
+  if (missing.length > 0) {
+    return (
+      `Bilkul! Main ${teamName} se baat kar raha hoon.\n` +
+      `Aapki website ke liye mujhe ${missing.join(", ")} bata dein (agar logo/reference link bhi ho toh saath bhej dein).\n\n` +
+      `${formatFooter()}`
+    );
+  }
+  return (
+    `Saari zaroori details note ho gayi hain! Aapki test website aapko *Saturday 5 PM se Sunday 5 PM* ke beech mil jayegi.\n\n` +
+    `Kaam start karne ke liye *50% advance yaani ₹7,500* niche diye gaye scanner/payment detail par kar dijiye:\n` +
+    `${SCANNER_INFO}\n\n` +
+    `Payment ke baad screenshot bhej dein taaki ${teamName} aapki website par kaam shuru kar sake.\n\n${formatFooter()}`
+  );
+}
 app.get("/", (req, res) => {
   res.json({
     status: "Muhammad Digital Pro Autopilot Running",
-    teamName: "Team Muhammad Digital Pro",
+    teamName: TEAM_LINE,
     dailySchedule: "4 slots x 5 messages (20/day)",
+    chatMode: "dynamic_reply_driven",
   });
 });
 app.post("/api/protect", async (req, res) => {
@@ -41,7 +80,7 @@ app.post("/api/protect", async (req, res) => {
 app.post("/api/reply", async (req, res) => {
   const clean = digitsOnly(req.body.from);
   const rawMessage = String(req.body.message || "").trim();
-  const upper = rawMessage.toUpperCase();
+  const lower = rawMessage.toLowerCase();
   if (!clean) return res.json({ ignored: true, reason: "missing_sender" });
   const isPersonal = await withDbRetry(() =>
     prisma.protectedContact.findUnique({ where: { phone: clean } })
@@ -53,7 +92,7 @@ app.post("/api/reply", async (req, res) => {
   if (!lead || !["Queued", "Contacted", "Hot Lead", "Advance Pending", "Order Closed"].includes(lead.label)) {
     return res.json({ ignored: true, reason: "not_a_labeled_b2b_lead" });
   }
-  if (upper === "UNSUBSCRIBE" || upper === "STOP") {
+  if (lower === "unsubscribe" || lower === "stop") {
     await withDbRetry(() =>
       prisma.lead.update({
         where: { phone: clean },
@@ -63,59 +102,48 @@ app.post("/api/reply", async (req, res) => {
     return res.json({
       ok: true,
       status: "Unsubscribed",
-      reply: "Aapka number future messages ke liye silent/unsubscribe kar diya gaya hai. Shukriya — Team Muhammad Digital Pro.",
+      reply: `Aapka number future messages ke liye silent/unsubscribe kar diya gaya hai.\n\n${formatFooter()}`,
     });
   }
-  let nextStep = lead.chatStep || 0;
-  let nextLabel = lead.label;
-  let choice = lead.lastChoice;
   let infoObj = {};
   try {
     infoObj = lead.collectedInfo ? JSON.parse(lead.collectedInfo) : {};
   } catch {
     infoObj = {};
   }
+  infoObj = extractDetailsFromText(rawMessage, infoObj);
+  let nextLabel = lead.label === "Queued" || lead.label === "Contacted" ? "Hot Lead" : lead.label;
+  let choice = lead.lastChoice;
   let reply = "";
-  if (nextStep === 0) {
-    if (upper === "1" || upper === "YES") {
-      choice = "1";
-    } else if (upper === "2" || upper === "PRICE") {
-      choice = "2";
-    }
-    nextStep = 1;
-    nextLabel = "Hot Lead";
-    reply =
-      `Namaste! Main Team Muhammad Digital Pro se baat kar rahi hoon.\n` +
-      `Hum ₹14,999 mein complete website banakar dete hain (free Netlify link, custom domain client ka alag, 2 saal mein 12 updates, uske baad ₹500/update; pasand na aane par personal domain chhod kar template reuse kiya ja sakta hai).\n\n` +
-      `Website banane ke liye pehle apna *Business Name* aur *City/Area* bata dein?\n\n${FOOTER_TEXT}`;
-  } else if (nextStep === 1) {
-    infoObj.businessAndCity = rawMessage;
-    nextStep = 2;
-    nextLabel = "Hot Lead";
-    reply =
-      `Dhanyavaad! Note kar liya gaya hai.\n` +
-      `Ab apni *Services / Products* aur *WhatsApp / Contact Number* share kar dein?\n\n${FOOTER_TEXT}`;
-  } else if (nextStep === 2) {
-    infoObj.servicesAndContact = rawMessage;
-    nextStep = 3;
-    nextLabel = "Hot Lead";
-    reply =
-      `Bahut badhiya! Agar aapke paas *Logo, Brand Colors, ya koi Reference Website link* hai toh woh bhej dein (agar nahi hai toh "None" likh dein).\n\n${FOOTER_TEXT}`;
-  } else {
-    infoObj.brandAndRef = rawMessage;
-    nextStep = 4;
+  const asksPaymentOrAdvance = /\b(advance|7500|50%|scanner|qr|upi|pay|payment|saturday|sunday|ready|start)\b/i.test(lower);
+  const asksPackageOrTerms = /\b(price|rate|cost|package|14999|domain|netlify|update|updates|500|reuse|template)\b/i.test(lower) || lower === "2";
+  const asksSample = /\b(sample|demo|layout|design|preview|yes)\b/i.test(lower) || lower === "1";
+  if (asksPaymentOrAdvance) {
     nextLabel = "Advance Pending";
     reply =
-      `Saari jaankari note ho chuki hai! Aapki test website aapko *Saturday 5 PM se Sunday 5 PM* ke beech mil jayegi.\n\n` +
-      `Booking start karne ke liye *50% advance yaani ₹7,500* niche diye gaye scanner/payment detail par kar dijiye:\n` +
+      `Aapki test website aapko *Saturday 5 PM se Sunday 5 PM* ke beech mil jayegi.\n\n` +
+      `Booking confirm karne ke liye *50% advance yaani ₹7,500* niche diye gaye scanner/payment detail par kar dijiye:\n` +
       `${SCANNER_INFO}\n\n` +
-      `Payment ke baad screenshot bhej dein taaki Team Muhammad Digital Pro aapki website par kaam shuru kar sake.\n\n${FOOTER_TEXT}`;
+      `Payment screenshot bhejte hi ${TEAM_LINE} kaam shuru kar degi.\n\n${formatFooter()}`;
+  } else if (asksPackageOrTerms) {
+    choice = "2";
+    reply =
+      `Complete Website Package: *₹14,999*\n` +
+      `• Free Netlify link/hosting (custom domain chahiye toh client khud pay karega)\n` +
+      `• 2 saal mein 12 updates included, uske baad *₹500/update*\n` +
+      `• Pasand na aane par personal domain chhod kar template aage reuse kiya ja sakta hai.\n` +
+      `• Test website *Saturday 5 PM se Sunday 5 PM* ke beech milti hai (50% advance = *₹7,500*).\n\n` +
+      `Kya aap sample/details aage badhana chahenge? Apna business name aur services share kar sakte hain.\n\n${formatFooter()}`;
+  } else if (asksSample) {
+    choice = "1";
+    reply = getMissingPrompt(infoObj, TEAM_LINE);
+  } else {
+    reply = getMissingPrompt(infoObj, TEAM_LINE);
   }
   const updated = await withDbRetry(() =>
     prisma.lead.update({
       where: { phone: clean },
       data: {
-        chatStep: nextStep,
         label: nextLabel,
         lastChoice: choice,
         collectedInfo: JSON.stringify(infoObj),
@@ -124,9 +152,9 @@ app.post("/api/reply", async (req, res) => {
   );
   res.json({
     ok: true,
-    teamName: "Team Muhammad Digital Pro",
+    teamName: TEAM_LINE,
     status: updated.label,
-    chatStep: updated.chatStep,
+    collectedInfo: infoObj,
     reply,
   });
 });
