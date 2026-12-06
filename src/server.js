@@ -60,7 +60,7 @@ function getMissingPrompt(info) {
   }
   return (
     `Saari zaroori details note ho gayi hain! Aapki test website aapko *Saturday 5 PM se Sunday 5 PM* ke beech mil jayegi.\n\n` +
-    `Kaam start karne ke liye *50% advance yaani ₹7,500* niche diye gaye scanner/payment detail par kar dijiye:\n` +
+    `Kaam start karne ke liye *50% advance yaani â‚¹7,500* niche diye gaye scanner/payment detail par kar dijiye:\n` +
     `${SCANNER_INFO}\n\n` +
     `Payment ke baad screenshot bhej dein taaki ${TEAM_LINE} aapki website par kaam shuru kar sake.\n\n${formatFooter()}`
   );
@@ -136,17 +136,17 @@ app.post("/api/reply", async (req, res) => {
       nextLabel = "Advance Pending";
       reply =
         `Aapki test website aapko *Saturday 5 PM se Sunday 5 PM* ke beech mil jayegi.\n\n` +
-        `Booking confirm karne ke liye *50% advance yaani ₹7,500* niche diye gaye scanner/payment detail par kar dijiye:\n` +
+        `Booking confirm karne ke liye *50% advance yaani â‚¹7,500* niche diye gaye scanner/payment detail par kar dijiye:\n` +
         `${SCANNER_INFO}\n\n` +
         `Payment screenshot bhejte hi ${TEAM_LINE} kaam shuru kar degi.\n\n${formatFooter()}`;
     } else if (asksPackageOrTerms) {
       choice = "2";
       reply =
-        `Complete Website Package: *₹14,999*\n` +
-        `• Free Netlify link/hosting (custom domain chahiye toh client khud pay karega)\n` +
-        `• 2 saal mein 12 updates included, uske baad *₹500/update*\n` +
-        `• Pasand na aane par personal domain chhod kar template aage reuse kiya ja sakta hai.\n` +
-        `• Test website *Saturday 5 PM se Sunday 5 PM* ke beech milti hai (50% advance = *₹7,500*).\n\n` +
+        `Complete Website Package: *â‚¹14,999*\n` +
+        `â€¢ Free Netlify link/hosting (custom domain chahiye toh client khud pay karega)\n` +
+        `â€¢ 2 saal mein 12 updates included, uske baad *â‚¹500/update*\n` +
+        `â€¢ Pasand na aane par personal domain chhod kar template aage reuse kiya ja sakta hai.\n` +
+        `â€¢ Test website *Saturday 5 PM se Sunday 5 PM* ke beech milti hai (50% advance = *â‚¹7,500*).\n\n` +
         `Kya aap sample/details aage badhana chahenge? Apna business name aur services share kar sakte hain.\n\n${formatFooter()}`;
     } else if (asksSample) {
       choice = "1";
@@ -232,5 +232,38 @@ app.post("/api/run-now", async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+app.post("/api/leads", async (req, res) => {
+  try {
+    const items = Array.isArray(req.body.leads) ? req.body.leads : [req.body];
+    let added = 0;
+    for (const item of items) {
+      const phone = digitsOnly(item && item.phone);
+      const businessName = String((item && item.businessName) || "").trim();
+      if (!phone || !businessName) continue;
+      const isProtected = await withDbRetry(() => prisma.protectedContact.findUnique({ where: { phone } }));
+      if (isProtected) continue;
+      const existing = await withDbRetry(() => prisma.lead.findUnique({ where: { phone } }));
+      if (existing) continue;
+      await withDbRetry(() =>
+        prisma.lead.create({
+          data: {
+            businessName,
+            phone,
+            category: String((item && item.category) || "Local Business"),
+            city: String((item && item.city) || "Ahmedabad"),
+            hasWebsite: false,
+            label: "Queued",
+          },
+        })
+      );
+      added++;
+    }
+    res.status(201).json({ ok: true, added });
+  } catch (err) {
+    console.error("/api/leads error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => console.log(`MDP Autopilot live on http://localhost:${PORT}`));

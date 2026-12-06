@@ -3,9 +3,10 @@ const cron = require("node-cron");
 const { PrismaClient } = require("@prisma/client");
 const prisma = new PrismaClient();
 const DAILY_EXTRACT_TARGET = 50;
-const OVERPASS_ENDPOINTS = [
+const OVERPASS_GET_BASES = [
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass-api.mail.ru/api/interpreter",
   "https://overpass-api.de/api/interpreter",
-  "https://lz4.overpass-api.de/api/interpreter",
 ];
 const SEARCH_QUERIES = [
   'nwr["amenity"~"clinic|doctors|dentist|hospital|pharmacy"](22.92,72.45,23.16,72.72);',
@@ -16,22 +17,27 @@ function cleanIndianPhone(raw) {
   const digits = String(raw || "").replace(/\D/g, "");
   if (digits.length === 10) return `91${digits}`;
   if (digits.length === 12 && digits.startsWith("91")) return digits;
-  if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`; return ""; }  async function queryOverpass(queryBlock) { const overpassQuery = `[out:json][timeout:30];(${queryBlock});out center tags;`;
-  for (const url of OVERPASS_ENDPOINTS) {
+  if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
+  return "";
+}
+async function queryOverpass(queryBlock) {
+  const overpassQuery = `[out:json][timeout:25];(${queryBlock});out center tags;`;
+  for (const base of OVERPASS_GET_BASES) {
     try {
+      const url = `${base}?data=${encodeURIComponent(overpassQuery)}`;
       const response = await fetch(url, {
-        method: "POST",
+        method: "GET",
         headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          "User-Agent": "MDP-Autopilot/1.0",
+          "Accept": "application/json",
+          "User-Agent": "Mozilla/5.0 (compatible; MDP-Autopilot/1.0)",
         },
-        body: `data=${encodeURIComponent(overpassQuery)}`,
+        signal: AbortSignal.timeout(15000),
       });
       if (response.ok) {
         return await response.json();
       }
     } catch (err) {
-      console.error(`Overpass error (${url}):`, err.message);
+      console.error(`Overpass error (${base}):`, err.message);
     }
   }
   return { elements: [] };
