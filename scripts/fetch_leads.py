@@ -8,7 +8,6 @@ import urllib.request
 import psycopg2
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 DAILY_TARGET = int(os.environ.get("DAILY_EXTRACT_TARGET", "50"))
-# Force IPv4 resolution when runner IPv6 route is unreachable (Errno 101)
 _orig_getaddrinfo = socket.getaddrinfo
 def _ipv4_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
     return _orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
@@ -89,8 +88,14 @@ def main():
                         continue
                     cur.execute(
                         '''
-                        INSERT INTO "Lead" ("id", "businessName", "phone", "category", "city", "hasWebsite", "label", "unsubscribed", "createdAt")
-                        VALUES (gen_random_uuid()::text, %s, %s, %s, %s, false, 'Queued', false, NOW())
+                        INSERT INTO "Lead" (
+                            "id", "businessName", "phone", "category", "city",
+                            "hasWebsite", "label", "unsubscribed", "createdAt", "updatedAt"
+                        )
+                        VALUES (
+                            gen_random_uuid()::text, %s, %s, %s, %s,
+                            false, 'Queued', false, NOW(), NOW()
+                        )
                         ON CONFLICT ("phone") DO NOTHING
                         ''',
                         (
