@@ -1,6 +1,7 @@
 require("dotenv").config();
 const cron = require("node-cron");
 const { PrismaClient } = require("@prisma/client");
+const { extractFiftyNoWebsiteLeads } = require("./leadExtractor");
 const prisma = new PrismaClient();
 const SLOT_LIMIT = 5;
 const TEAM_LINE = "Team Muhammad Digital Pro";
@@ -59,7 +60,7 @@ async function runSlotBatch(slotName = "MORNING", limit = SLOT_LIMIT) {
   const normalizedSlot = String(slotName || "MORNING").toUpperCase();
   const protectedList = await prisma.protectedContact.findMany({ select: { phone: true } });
   const protectedSet = new Set(protectedList.map((p) => p.phone));
-  const leads = await prisma.lead.findMany({
+  let leads = await prisma.lead.findMany({
     where: {
       hasWebsite: false,
       label: "Queued",
@@ -68,6 +69,18 @@ async function runSlotBatch(slotName = "MORNING", limit = SLOT_LIMIT) {
     orderBy: { createdAt: "asc" },
     take: limit * 2,
   });
+  if (leads.length < limit) {
+    await extractFiftyNoWebsiteLeads().catch(console.error);
+    leads = await prisma.lead.findMany({
+      where: {
+        hasWebsite: false,
+        label: "Queued",
+        unsubscribed: false,
+      },
+      orderBy: { createdAt: "asc" },
+      take: limit * 2,
+    });
+  }
   let count = 0;
   for (const lead of leads) {
     if (count >= limit) break;
