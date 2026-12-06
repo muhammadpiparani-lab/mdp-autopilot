@@ -1,16 +1,22 @@
 import os
 import re
 import json
+import socket
 import traceback
 import urllib.parse
 import urllib.request
 import psycopg2
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 DAILY_TARGET = int(os.environ.get("DAILY_EXTRACT_TARGET", "50"))
+# Force IPv4 resolution when runner IPv6 route is unreachable (Errno 101)
+_orig_getaddrinfo = socket.getaddrinfo
+def _ipv4_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    return _orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+socket.getaddrinfo = _ipv4_getaddrinfo
 OVERPASS_URLS = [
-    "https://lz4.overpass-api.de/api/interpreter",
-    "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+    "https://lz4.overpass-api.de/api/interpreter",
 ]
 QUERIES = [
     '[out:json][timeout:20];node["amenity"~"clinic|doctors|dentist|pharmacy"](22.95,72.48,23.12,72.68);out tags;',
@@ -35,6 +41,7 @@ def fetch_overpass(q):
                 headers={
                     "Content-Type": "application/x-www-form-urlencoded",
                     "User-Agent": "MDP-Autopilot-GHAction/1.0",
+                    "Accept": "application/json",
                 },
                 method="POST",
             )
@@ -42,6 +49,7 @@ def fetch_overpass(q):
                 raw = resp.read().decode("utf-8", errors="ignore").strip()
                 if raw.startswith("{"):
                     return json.loads(raw).get("elements", [])
+                print(f"Source non-JSON ({url}): {raw[:60]}")
         except Exception as exc:
             print(f"Source warning ({url}): {exc}")
     return []
