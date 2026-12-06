@@ -2,16 +2,16 @@ require("dotenv").config();
 const cron = require("node-cron");
 const { PrismaClient } = require("@prisma/client");
 const prisma = new PrismaClient();
-const DAILY_EXTRACT_TARGET = 50;
-const OVERPASS_GET_BASES = [
-  "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass-api.mail.ru/api/interpreter",
+const DAILY_EXTRACT_TARGET = Number(process.env.DAILY_EXTRACT_TARGET || 50);
+const OVERPASS_ENDPOINTS = [
+  "https://lz4.overpass-api.de/api/interpreter",
   "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
 ];
 const SEARCH_QUERIES = [
-  'nwr["amenity"~"clinic|doctors|dentist|hospital|pharmacy"](22.92,72.45,23.16,72.72);',
-  'nwr["shop"~"beauty|hairdresser|optician|electronics|furniture|clothes|jewelry|chemist|supermarket"](22.92,72.45,23.16,72.72);',
-  'nwr["office"](22.92,72.45,23.16,72.72);',
+  'node["amenity"~"clinic|doctors|dentist|pharmacy"](22.96,72.50,23.08,72.65);',
+  'node["shop"~"beauty|hairdresser|optician|chemist|electronics|clothes"](22.96,72.50,23.08,72.65);',
+  'node["office"](22.96,72.50,23.08,72.65);',
 ];
 function cleanIndianPhone(raw) {
   const digits = String(raw || "").replace(/\D/g, "");
@@ -20,24 +20,31 @@ function cleanIndianPhone(raw) {
   if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
   return "";
 }
-async function queryOverpass(queryBlock) {
-  const overpassQuery = `[out:json][timeout:25];(${queryBlock});out center tags;`;
-  for (const base of OVERPASS_GET_BASES) {
+async function fetchOverpass(queryBlock) {
+  const overpassQuery = `[out:json][timeout:15];(${queryBlock});out tags;`;
+  for (const url of OVERPASS_ENDPOINTS) {
     try {
-      const url = `${base}?data=${encodeURIComponent(overpassQuery)}`;
-      const response = await fetch(url, {
-        method: "GET",
+      const res = await fetch(url, {
+        method: "POST",
         headers: {
-          "Accept": "application/json",
-          "User-Agent": "Mozilla/5.0 (compatible; MDP-Autopilot/1.0)",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "MDP-Autopilot-PC/1.0",
         },
-        signal: AbortSignal.timeout(15000),
+        body: `data=${encodeURIComponent(overpassQuery)}`,
+        signal: AbortSignal.timeout(25000),
       });
-      if (response.ok) {
-        return await response.json();
+      const rawText = await res.text();
+      if (!res.ok) {
+        console.error(`Overpass HTTP ${res.status} (${url})`);
+        continue;
       }
+      if (!rawText.trim().startsWith("{")) {
+        console.error(`Overpass non-JSON response (${url}): ${rawText.slice(0, 60).replace(/\s+/g, " ")}`);
+        continue;
+      }
+      return JSON.parse(rawText);
     } catch (err) {
-      console.error(`Overpass error (${base}):`, err.message);
+      console.error(`Overpass error (${url}):`, err.message);
     }
   }
   return { elements: [] };
@@ -46,7 +53,7 @@ async function extractFiftyNoWebsiteLeads() {
   let savedCount = 0;
   for (const queryBlock of SEARCH_QUERIES) {
     if (savedCount >= DAILY_EXTRACT_TARGET) break;
-    const data = await queryOverpass(queryBlock);
+    const data = await fetchOverpass(queryBlock);
     for (const el of data.elements || []) {
       if (savedCount >= DAILY_EXTRACT_TARGET) break;
       const tags = el.tags || {};
@@ -82,7 +89,18 @@ async function extractFiftyNoWebsiteLeads() {
   console.log(`Extractor done: ${savedCount}/${DAILY_EXTRACT_TARGET} No-Website leads saved.`);
   return savedCount;
 }
-cron.schedule("0 9 * * *", () => {
-  extractFiftyNoWebsiteLeads().catch(console.error);
-}, { timezone: "Asia/Kolkata" });
+if (require.main === module) {
+  extractFiftyNoWebsiteLeads()
+    .catch((err) => {
+      console.error(err);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+} else {
+  cron.schedule("0 9 * * *", () => {
+    extractFiftyNoWebsiteLeads().catch(console.error);
+  }, { timezone: "Asia/Kolkata" });
+}
 module.exports = { extractFiftyNoWebsiteLeads };
