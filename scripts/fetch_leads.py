@@ -1,8 +1,9 @@
 import os
 import re
+import json
+import traceback
 import urllib.parse
 import urllib.request
-import json
 import psycopg2
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 DAILY_TARGET = int(os.environ.get("DAILY_EXTRACT_TARGET", "50"))
@@ -46,11 +47,12 @@ def fetch_overpass(q):
     return []
 def main():
     if not DATABASE_URL:
-        print("DATABASE_URL missing; skipping DB insert.")
+        print("DATABASE_URL missing in GitHub Secrets; skipping DB insert.")
         return
     saved = 0
-    conn = psycopg2.connect(DATABASE_URL)
+    conn = None
     try:
+        conn = psycopg2.connect(DATABASE_URL)
         with conn.cursor() as cur:
             for q in QUERIES:
                 if saved >= DAILY_TARGET:
@@ -79,8 +81,8 @@ def main():
                         continue
                     cur.execute(
                         '''
-                        INSERT INTO "Lead" ("businessName", "phone", "category", "city", "hasWebsite", "label", "unsubscribed", "createdAt")
-                        VALUES (%s, %s, %s, %s, false, 'Queued', false, NOW())
+                        INSERT INTO "Lead" ("id", "businessName", "phone", "category", "city", "hasWebsite", "label", "unsubscribed", "createdAt")
+                        VALUES (gen_random_uuid()::text, %s, %s, %s, %s, false, 'Queued', false, NOW())
                         ON CONFLICT ("phone") DO NOTHING
                         ''',
                         (
@@ -93,8 +95,13 @@ def main():
                     if cur.rowcount > 0:
                         saved += 1
             conn.commit()
+    except Exception:
+        print("Database/sync error occurred:")
+        traceback.print_exc()
+        raise
     finally:
-        conn.close()
+        if conn:
+            conn.close()
     print(f"Daily lead sync finished: {saved}/{DAILY_TARGET} new leads added.")
 if __name__ == "__main__":
     main()
