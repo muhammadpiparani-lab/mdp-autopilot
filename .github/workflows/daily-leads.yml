@@ -1,0 +1,22 @@
+name: Daily Lead Sync
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+jobs:
+  sync-leads:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install psycopg2-binary
+        run: pip install psycopg2-binary
+      - name: Run daily lead fetcher
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DAILY_EXTRACT_TARGET: "50"
+        run: python scripts/fetch_leads.py
