@@ -41,7 +41,7 @@ async function sendViaBridgeOrLog(phone, text) {
       const res = await fetch(bridgeUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to: phone, message: text, senderTeam: TEAM_LINE }),
+        body: JSON.stringify({ phone: phone, message: text, senderTeam: TEAM_LINE }),
       });
       if (!res.ok) {
         console.error(`Bridge send failed for +${phone}: HTTP ${res.status}`);
